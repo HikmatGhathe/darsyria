@@ -11,7 +11,9 @@ export type Message = {
   id: string;
   conversation_id: string;
   sender_id: string;
+  direction: 'buyer_to_seller' | 'seller_to_buyer';
   body: string;
+  delivery_status: 'pending' | 'sent' | 'delivered' | 'delayed' | 'failed' | 'received';
   read_at: string | null;
   created_at: string;
 };
@@ -25,6 +27,9 @@ export type ConversationListItem = {
   last_message_preview: string | null;
   last_message_at: string;
   has_unread: boolean;
+  status: 'sent' | 'delivered' | 'replied' | 'unanswered';
+  message_count: number;
+  first_reply_at: string | null;
   created_at: string;
 };
 
@@ -34,6 +39,9 @@ export type Conversation = {
   property_title: string;
   buyer_id: string;
   seller_id: string;
+  status: 'sent' | 'delivered' | 'replied' | 'unanswered';
+  message_count: number;
+  first_reply_at: string | null;
   buyer_revealed_at: string | null;
   seller_revealed_at: string | null;
   both_revealed: boolean;
@@ -62,11 +70,20 @@ export async function getConversation(id: string): Promise<Conversation> {
 
 export async function startConversation(
   propertyId: string,
-  body: string
+  body: string,
+  legalProfile?: {
+    nationality: string;
+    country_of_residence: string;
+    has_dual_citizenship: boolean;
+  }
 ): Promise<Conversation> {
   return apiRequest<Conversation>('/conversations', {
     method: 'POST',
-    body: { property_id: propertyId, body },
+    body: {
+      property_id: propertyId,
+      body,
+      legal_profile: legalProfile,
+    },
     authenticated: true,
   });
 }

@@ -6,6 +6,10 @@ export type UserUpdate = {
   phone?: string | null;
   phone_public?: boolean;
   locale?: string;
+  language_preference?: Locale;
+  nationality?: string | null;
+  country_of_residence?: string | null;
+  has_dual_citizenship?: boolean | null;
   account_type?: 'individual' | 'company';
   company_name?: string | null;
   company_about?: string | null;
@@ -23,28 +27,37 @@ export async function updateMe(updates: UserUpdate): Promise<User> {
 
 export async function requestMagicLink(
   email: string,
-  locale: Locale
+  locale: Locale,
+  nextPath?: string | null
 ): Promise<void> {
   await apiRequest('/auth/magic-link/request', {
     method: 'POST',
-    body: {email, locale},
+    body: {email, locale, next_path: nextPath || null},
     authenticated: false
   });
 }
 
-export async function verifyMagicLink(token: string): Promise<AuthResponse> {
+export async function verifyMagicLink(
+  token: string,
+  locale: Locale
+): Promise<AuthResponse> {
   // The backend sets auth cookies directly on this response — nothing
   // for the client to store.
   return apiRequest<AuthResponse>('/auth/magic-link/verify', {
     method: 'POST',
-    body: {token},
+    body: {token, locale},
     authenticated: false
   });
 }
 
-export async function startGoogleLogin(locale: Locale): Promise<string> {
+export async function startGoogleLogin(
+  locale: Locale,
+  nextPath?: string | null
+): Promise<string> {
+  const query = new URLSearchParams({locale});
+  if (nextPath) query.set('next_path', nextPath);
   const response = await apiRequest<{authorization_url: string}>(
-    `/auth/google/login?locale=${locale}`,
+    `/auth/google/login?${query.toString()}`,
     {method: 'GET', authenticated: false}
   );
   return response.authorization_url;

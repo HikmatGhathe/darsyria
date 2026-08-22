@@ -11,6 +11,13 @@ import {
 import { ApiError } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/formatTime';
 
+const STATUS_KEYS = {
+  sent: 'statusSent',
+  delivered: 'statusDelivered',
+  replied: 'statusReplied',
+  unanswered: 'statusUnanswered',
+} as const;
+
 export default function InboxPage() {
   const t = useTranslations('Inbox');
   const params = useParams();
@@ -71,7 +78,7 @@ export default function InboxPage() {
     return (
       <main className="max-w-4xl mx-auto px-4 py-8">
         <h1 className="text-2xl font-semibold text-text-primary mb-6">{t('pageTitle')}</h1>
-        <div className="text-center py-12 px-4 bg-surface-page rounded-xl border border-border-subtle">
+        <div className="text-center py-12 px-4 bg-surface-page rounded-lg border border-border-subtle">
           <svg
             className="w-12 h-12 mx-auto text-text-tertiary mb-4"
             fill="none"
@@ -103,7 +110,7 @@ export default function InboxPage() {
     <main className="max-w-4xl mx-auto px-4 py-8">
       <h1 className="text-2xl font-semibold text-text-primary mb-6">{t('pageTitle')}</h1>
 
-      <ul className="divide-y divide-border-subtle bg-surface-card border border-border-subtle rounded-xl overflow-hidden">
+      <ul className="divide-y divide-border-subtle bg-surface-card border border-border-subtle rounded-lg overflow-hidden">
         {conversations!.map((conv) => (
           <li key={conv.id}>
             <Link
@@ -145,7 +152,7 @@ export default function InboxPage() {
                   {conv.has_unread && (
                     <span
                       className="flex-shrink-0 w-2 h-2 rounded-full bg-brand-navy"
-                      aria-label="Unread"
+                      aria-label={t('unreadBadge', {count: 1})}
                     />
                   )}
                   <h2
@@ -153,13 +160,23 @@ export default function InboxPage() {
                       conv.has_unread ? 'font-semibold text-text-primary' : 'font-medium text-text-secondary'
                     }`}
                   >
-                    {conv.other_party.name || 'User'}
+                    {conv.property_title}
                   </h2>
                   <span className="ms-auto flex-shrink-0 text-xs text-text-tertiary">
                     {formatRelativeTime(conv.last_message_at, t, locale)}
                   </span>
                 </div>
-                <p className="text-xs text-text-tertiary truncate mb-1">{conv.property_title}</p>
+                <div className="mb-1 flex items-center gap-2 text-xs text-text-tertiary">
+                  {conv.other_party.name && (
+                    <>
+                      <span className="truncate">{conv.other_party.name}</span>
+                      <span aria-hidden="true">·</span>
+                    </>
+                  )}
+                  <span className={conv.status === 'unanswered' ? 'text-accent-warning' : ''}>
+                    {t(STATUS_KEYS[conv.status])}
+                  </span>
+                </div>
                 <p
                   className={`text-sm truncate ${
                     conv.has_unread ? 'font-medium text-text-primary' : 'text-text-secondary'

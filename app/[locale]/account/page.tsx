@@ -53,17 +53,20 @@ export default function AccountPage() {
   // Populate form once user loads
   useEffect(() => {
     if (user) {
-      setForm({
-        full_name: user.full_name ?? '',
-        phone: user.phone ?? '',
-        phone_public: user.phone_public ?? false,
-        locale: user.locale ?? locale,
-        account_type: user.account_type ?? '',
-        company_name: user.company_name ?? '',
-        company_about: user.company_about ?? '',
-        company_website: user.company_website ?? '',
-        company_address: user.company_address ?? '',
-      });
+      const timer = window.setTimeout(() => {
+        setForm({
+          full_name: user.full_name ?? '',
+          phone: user.phone ?? '',
+          phone_public: user.phone_public ?? false,
+          locale: user.locale ?? locale,
+          account_type: user.account_type ?? '',
+          company_name: user.company_name ?? '',
+          company_about: user.company_about ?? '',
+          company_website: user.company_website ?? '',
+          company_address: user.company_address ?? '',
+        });
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
   }, [user, locale]);
 
@@ -100,6 +103,7 @@ export default function AccountPage() {
       phone: form.phone.trim() || null,
       phone_public: form.phone_public,
       locale: form.locale as 'en' | 'de' | 'ar',
+      language_preference: form.locale as 'en' | 'de' | 'ar',
     };
     if (form.account_type) {
       payload.account_type = form.account_type;

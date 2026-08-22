@@ -6,6 +6,8 @@ import {useRouter} from 'next/navigation';
 import {useAuth} from '@/components/AuthProvider';
 import {Link} from '@/i18n/navigation';
 import {verifyMagicLink} from '@/lib/auth';
+import {safeNextPath} from '@/lib/redirects';
+import type {Locale} from '@/lib/types';
 
 type Status = 'verifying' | 'success' | 'error_invalid' | 'error_generic';
 
@@ -20,23 +22,25 @@ export default function VerifyPage() {
   useEffect(() => {
     async function run() {
       const searchParams = new URLSearchParams(window.location.search);
+      const nextPath = safeNextPath(searchParams.get('next'));
+      const destination = nextPath ? `/${locale}${nextPath}` : `/${locale}`;
 
       // Google OAuth: the backend already set the auth cookies before
       // redirecting here — nothing in the URL to read, just confirm.
       if (searchParams.get('oauth') === 'success') {
         await refresh();
         setStatus('success');
-        window.setTimeout(() => router.push(`/${locale}`), 800);
+        window.setTimeout(() => router.push(destination), 800);
         return;
       }
 
       const magicToken = searchParams.get('token');
       if (magicToken) {
         try {
-          await verifyMagicLink(magicToken);
+          await verifyMagicLink(magicToken, locale as Locale);
           await refresh();
           setStatus('success');
-          window.setTimeout(() => router.push(`/${locale}`), 800);
+          window.setTimeout(() => router.push(destination), 800);
         } catch {
           setStatus('error_invalid');
         }

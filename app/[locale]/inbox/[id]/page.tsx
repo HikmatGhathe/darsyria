@@ -1,332 +1,261 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams } from 'next/navigation';
-import { useTranslations, useLocale } from 'next-intl';
-import { Link } from '@/i18n/navigation';
-import { useAuth } from '@/components/AuthProvider';
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {useLocale, useTranslations} from 'next-intl';
+import {useParams, useRouter} from 'next/navigation';
+import {Link} from '@/i18n/navigation';
+import {ApiError} from '@/lib/api';
 import {
   getConversation,
   markConversationRead,
   sendMessage,
-  revealContact,
-  type Conversation,
+  type Conversation
 } from '@/lib/conversations';
-import { ApiError } from '@/lib/api';
-import { formatRelativeTime } from '@/lib/formatTime';
+import {formatRelativeTime} from '@/lib/formatTime';
 
 const POLL_INTERVAL_MS = 5_000;
+const STATUS_KEYS = {
+  sent: 'statusSent',
+  delivered: 'statusDelivered',
+  replied: 'statusReplied',
+  unanswered: 'statusUnanswered'
+} as const;
 
 export default function ThreadPage() {
   const t = useTranslations('Thread');
-  // NOTE: formatRelativeTime expects keys from the Inbox namespace
-  // (relativeJustNow, relativeMinutesAgo, etc.). If those keys ever move
-  // to a dedicated Time namespace, update this reference too.
   const tInbox = useTranslations('Inbox');
   const locale = useLocale();
   const params = useParams();
+  const router = useRouter();
   const id = params?.id as string;
-  const { user } = useAuth();
 
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  const [revealing, setRevealing] = useState(false);
-
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // ─── Load ──────────────────────────────────────────────────────────────────
   const load = useCallback(
     async (showError = true) => {
       try {
-        const data = await getConversation(id);
-        setConversation(data);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          // Not signed in — middleware will redirect; stop polling silently.
+        setConversation(await getConversation(id));
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          const next = encodeURIComponent(`/inbox/${id}`);
+          router.replace(`/${locale}/login?next=${next}`);
           return;
         }
         if (showError) setLoadError(t('loadError'));
       }
     },
-    [id, t]
+    [id, locale, router, t]
   );
 
-  // ─── Poll — pauses when tab is hidden ─────────────────────────────────────
   useEffect(() => {
-    load(true);
-
+    const initialLoad = window.setTimeout(() => void load(true), 0);
     let interval: ReturnType<typeof setInterval> | null = null;
 
     function startPolling() {
-      if (interval) return;
-      interval = setInterval(() => load(false), POLL_INTERVAL_MS);
+      if (!interval) interval = setInterval(() => void load(false), POLL_INTERVAL_MS);
     }
-
     function stopPolling() {
-      if (interval) {
-        clearInterval(interval);
-        interval = null;
-      }
+      if (interval) clearInterval(interval);
+      interval = null;
     }
-
     function handleVisibility() {
       if (document.hidden) {
         stopPolling();
       } else {
-        // Tab became visible — fetch immediately, then resume polling.
-        load(false);
+        void load(false);
         startPolling();
       }
     }
 
     startPolling();
     document.addEventListener('visibilitychange', handleVisibility);
-
     return () => {
+      window.clearTimeout(initialLoad);
       stopPolling();
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [load]);
 
-  // ─── Mark as read whenever unread messages from the other party exist ──────
-  // The ref guard is removed: the endpoint is idempotent, and new messages
-  // arriving via polling would stay "unread" forever with a one-shot guard.
   useEffect(() => {
-    if (!conversation || !user) return;
-
+    if (!conversation) return;
     const hasUnread = conversation.messages.some(
-      (m) => m.sender_id !== user.id && m.read_at === null
+      (message) =>
+        message.direction === 'seller_to_buyer' && message.read_at === null
     );
+    if (hasUnread) void markConversationRead(id);
+  }, [conversation, id]);
 
-    if (hasUnread) {
-      markConversationRead(id).catch(() => {});
-    }
-  }, [conversation, user, id]);
-
-  // ─── Scroll to bottom only when message count grows ────────────────────────
-  const prevMessageCount = useRef(0);
+  const previousMessageCount = useRef(0);
   useEffect(() => {
     const count = conversation?.messages.length ?? 0;
-    if (count !== prevMessageCount.current) {
-      prevMessageCount.current = count;
-      messagesEndRef.current?.scrollIntoView({
-        behavior: count === 1 ? 'auto' : 'smooth',
-      });
-    }
+    if (count === previousMessageCount.current) return;
+    previousMessageCount.current = count;
+    messagesEndRef.current?.scrollIntoView({
+      behavior: count === 1 ? 'auto' : 'smooth'
+    });
   }, [conversation?.messages.length]);
 
-  // ─── Send (optimistic clear) ───────────────────────────────────────────────
-  async function handleSend() {
-    const body = draft.trim();
-    if (!body || sending) return;
+  const message = draft.trim();
+  const messageInvalid = message.length < 10 || message.length > 2000;
 
+  async function handleSend() {
+    if (messageInvalid || sending) return;
     setSending(true);
     setSendError(null);
-    setDraft(''); // Clear immediately so the user can start typing the next message.
-
+    setDraft('');
     try {
-      await sendMessage(id, body);
+      await sendMessage(id, message);
       await load(false);
-    } catch {
-      setDraft(body); // Restore on failure so the user doesn't lose their text.
-      setSendError(t('sendError'));
+    } catch (error) {
+      setDraft(message);
+      setSendError(
+        error instanceof ApiError && error.status === 429
+          ? t('sendRateLimit')
+          : t('sendError')
+      );
     } finally {
       setSending(false);
     }
   }
 
-  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    // Accept both Ctrl+Enter (Windows/Linux) and Cmd+Enter (Mac).
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      handleSend();
+  function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      void handleSend();
     }
   }
 
-  // ─── Reveal ─────────────────────────────────────────────────────────────────
-  async function handleReveal() {
-    if (revealing) return;
-    setRevealing(true);
-    try {
-      const updated = await revealContact(id);
-      setConversation(updated);
-    } catch {
-      await load(false);
-    } finally {
-      setRevealing(false);
-    }
-  }
-
-  // ─── Loading / error states ─────────────────────────────────────────────────
   if (loadError) {
     return (
-      <main className="max-w-2xl mx-auto px-4 py-8">
-        <Link
-          href="/inbox"
-          className="text-sm text-brand-navy hover:underline mb-6 inline-block"
-        >
-          ← {t('backToInbox')}
+      <main className="mx-auto max-w-2xl px-4 py-8">
+        <Link href="/inbox" className="mb-6 inline-block text-sm text-brand-navy hover:underline">
+          {t('backToInbox')}
         </Link>
-        <div className="p-4 bg-accent-danger-bg border border-accent-danger/30 rounded-lg">
-          <p className="text-sm text-accent-danger">{loadError}</p>
-        </div>
+        <p className="rounded-lg border border-accent-danger/30 bg-accent-danger-bg p-4 text-sm text-accent-danger">
+          {loadError}
+        </p>
       </main>
     );
   }
 
   if (!conversation) {
     return (
-      <main className="max-w-2xl mx-auto px-4 py-8">
+      <main className="mx-auto max-w-2xl px-4 py-8">
         <p className="text-sm text-text-secondary">{t('loading')}</p>
       </main>
     );
   }
 
-  // ─── Reveal logic ────────────────────────────────────────────────────────────
-  const isBuyer = user?.id === conversation.buyer_id;
-  const myRevealed = isBuyer
-    ? conversation.buyer_revealed_at
-    : conversation.seller_revealed_at;
-  const theirPhone = isBuyer ? conversation.seller_phone : conversation.buyer_phone;
-
-  // ─── Render ──────────────────────────────────────────────────────────────────
   return (
-    <main className="max-w-2xl mx-auto px-4 py-8 flex flex-col gap-6">
-
-      {/* Header */}
-      <div>
-        <Link
-          href="/inbox"
-          className="text-sm text-brand-navy hover:underline inline-flex items-center gap-1 mb-3"
-        >
-          ← {t('backToInbox')}
+    <main
+      className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-8"
+      dir={locale === 'ar' ? 'rtl' : 'ltr'}
+    >
+      <header>
+        <Link href="/inbox" className="mb-3 inline-block text-sm text-brand-navy hover:underline">
+          {t('backToInbox')}
         </Link>
-        <h1 className="text-xl font-semibold text-text-primary leading-snug">
-          {conversation.property_title}
-        </h1>
-      </div>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold leading-snug text-text-primary">
+              {conversation.property_title}
+            </h1>
+            <p className="mt-1 text-xs text-text-tertiary">
+              {tInbox(STATUS_KEYS[conversation.status])}
+            </p>
+          </div>
+          <Link
+            href={`/properties/${conversation.property_id}`}
+            className="text-sm font-medium text-brand-navy hover:underline"
+          >
+            {t('viewListing')}
+          </Link>
+        </div>
+      </header>
 
-      {/* Message list */}
-      <div className="bg-surface-card border border-border-subtle rounded-xl overflow-hidden">
-        <div className="overflow-y-auto max-h-[55vh] p-4 flex flex-col gap-3">
+      <section className="overflow-hidden rounded-lg border border-border-subtle bg-surface-card">
+        <div className="flex max-h-[55vh] min-h-72 flex-col gap-3 overflow-y-auto p-4">
           {conversation.messages.length === 0 ? (
-            <p className="text-sm text-text-tertiary text-center py-8">{t('noMessages')}</p>
+            <p className="py-8 text-center text-sm text-text-tertiary">
+              {t('noMessages')}
+            </p>
           ) : (
-            conversation.messages.map((msg) => {
-              const isOwn = msg.sender_id === user?.id;
+            conversation.messages.map((item) => {
+              const isBuyer = item.direction === 'buyer_to_seller';
               return (
-                <div
-                  key={msg.id}
-                  className={`flex ${isOwn ? 'justify-end' : 'justify-start'}`}
+                <article
+                  key={item.id}
+                  className={`flex ${isBuyer ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
-                    className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm ${
-                      isOwn
-                        ? 'bg-brand-navy text-white rounded-br-none'
-                        : 'bg-surface-page text-text-primary rounded-bl-none'
+                    className={`max-w-[82%] rounded-lg px-4 py-3 text-sm sm:max-w-[75%] ${
+                      isBuyer
+                        ? 'bg-brand-navy text-white'
+                        : 'bg-surface-page text-text-primary'
                     }`}
                   >
-                    <p className="whitespace-pre-wrap break-words leading-relaxed">
-                      {msg.body}
-                    </p>
                     <p
-                      className={`text-[10px] mt-1.5 ${
-                        isOwn ? 'text-white/70 text-right' : 'text-text-tertiary'
+                      className={`mb-1 text-xs font-semibold ${
+                        isBuyer ? 'text-white/75' : 'text-text-tertiary'
                       }`}
                     >
-                      {formatRelativeTime(msg.created_at, tInbox, locale)}
+                      {isBuyer ? t('you') : t('seller')}
                     </p>
+                    <p dir="auto" className="whitespace-pre-wrap break-words leading-relaxed">
+                      {item.body}
+                    </p>
+                    <time
+                      dateTime={item.created_at}
+                      className={`mt-1.5 block text-[11px] ${
+                        isBuyer ? 'text-white/70' : 'text-text-tertiary'
+                      }`}
+                    >
+                      {formatRelativeTime(item.created_at, tInbox, locale)}
+                    </time>
                   </div>
-                </div>
+                </article>
               );
             })
           )}
           <div ref={messagesEndRef} />
         </div>
-      </div>
+      </section>
 
-      {/* Contact reveal panel */}
-      {conversation.both_revealed ? (
-        <div className="bg-accent-verified-bg border border-accent-verified/30 rounded-xl p-4">
-          <p className="text-sm font-semibold text-accent-verified mb-1">
-            {t('revealDone')}
-          </p>
-          {theirPhone && (
-            <p className="text-sm text-accent-verified">
-              {t('theirPhone')}:{' '}
-              <a
-                href={`tel:${theirPhone}`}
-                className="font-mono hover:underline"
-                dir="ltr"
-              >
-                {theirPhone}
-              </a>
-            </p>
-          )}
-        </div>
-      ) : (
-        <div className="bg-surface-page border border-border-subtle rounded-xl p-4">
-          <p className="text-sm font-semibold text-text-primary mb-1">
-            {t('revealTitle')}
-          </p>
-          <p className="text-xs text-text-secondary mb-3">{t('revealBody')}</p>
-
-          {myRevealed ? (
-            <p className="text-xs text-accent-warning bg-accent-warning-bg border border-accent-warning/30 rounded-lg px-3 py-2">
-              {t('revealPending')}
-            </p>
-          ) : user?.phone ? (
-            <button
-              onClick={handleReveal}
-              disabled={revealing}
-              className="text-sm px-4 py-2 bg-brand-navy text-white rounded-lg hover:bg-brand-navy-hover disabled:opacity-60 transition-colors"
-            >
-              {revealing ? '…' : t('revealButton')}
-            </button>
-          ) : (
-            <div className="flex items-center gap-3 flex-wrap">
-              <p className="text-xs text-text-secondary">{t('revealNeedPhone')}</p>
-              <Link
-                href="/account"
-                className="text-xs text-brand-navy hover:underline font-medium"
-              >
-                {t('goToProfile')}
-              </Link>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Composer */}
-      <div className="bg-surface-card border border-border-subtle rounded-xl p-4 flex flex-col gap-3">
-        {sendError && (
-          <p className="text-xs text-accent-danger">{sendError}</p>
-        )}
+      <section className="rounded-lg border border-border-subtle bg-surface-card p-4">
+        {sendError && <p className="mb-3 text-xs text-accent-danger">{sendError}</p>}
+        <label htmlFor="enquiry-message" className="sr-only">
+          {t('messagePlaceholder')}
+        </label>
         <textarea
+          id="enquiry-message"
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(event) => setDraft(event.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={t('messagePlaceholder')}
-          rows={3}
+          rows={4}
+          minLength={10}
+          maxLength={2000}
+          dir="auto"
           className="w-full resize-none rounded-lg border border-border-subtle bg-surface-card px-3 py-2 text-sm text-text-primary focus:border-brand-navy focus:outline-none focus:ring-1 focus:ring-brand-navy"
         />
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-xs text-text-tertiary hidden sm:block">
-            {t('ctrlEnterHint')}
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <p className="text-xs text-text-tertiary">
+            {t('messageCount', {count: draft.length})}
           </p>
           <button
             onClick={handleSend}
-            disabled={!draft.trim() || sending}
-            className="ms-auto px-5 py-2 bg-brand-navy text-white text-sm font-semibold rounded-lg hover:bg-brand-navy-hover disabled:opacity-50 transition-colors"
+            disabled={messageInvalid || sending}
+            className="rounded-lg bg-brand-navy px-5 py-2 text-sm font-semibold text-white hover:bg-brand-navy-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {sending ? t('sending') : t('send')}
           </button>
         </div>
-      </div>
-
+      </section>
     </main>
   );
 }

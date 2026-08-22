@@ -7,6 +7,10 @@ export type User = {
   phone: string | null;
   phone_public: boolean;
   locale: Locale;
+  language_preference: Locale | null;
+  nationality: string | null;
+  country_of_residence: string | null;
+  has_dual_citizenship: boolean | null;
   is_admin: boolean;
   subscription_tier: string;
   created_at: string;

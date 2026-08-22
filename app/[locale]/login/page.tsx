@@ -5,6 +5,7 @@ import type {FormEvent} from 'react';
 import {useLocale, useTranslations} from 'next-intl';
 import {requestMagicLink, startGoogleLogin} from '@/lib/auth';
 import type {Locale} from '@/lib/types';
+import {safeNextPath} from '@/lib/redirects';
 
 export default function LoginPage() {
   const t = useTranslations('Auth.login');
@@ -21,7 +22,10 @@ export default function LoginPage() {
     setIsSubmitting(true);
     setStatus('idle');
     try {
-      await requestMagicLink(email.trim(), locale);
+      const nextPath = safeNextPath(
+        new URLSearchParams(window.location.search).get('next')
+      );
+      await requestMagicLink(email.trim(), locale, nextPath);
       setStatus('sent');
     } catch {
       setStatus('error');
@@ -32,7 +36,10 @@ export default function LoginPage() {
 
   async function handleGoogleSignIn() {
     try {
-      const url = await startGoogleLogin(locale);
+      const nextPath = safeNextPath(
+        new URLSearchParams(window.location.search).get('next')
+      );
+      const url = await startGoogleLogin(locale, nextPath);
       window.location.href = url;
     } catch {
       setStatus('error');
