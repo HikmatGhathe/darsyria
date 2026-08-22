@@ -8,7 +8,10 @@ tooling, per-listing invoicing, an AI assistant, and EU (GDPR) compliance.
 This repository is the **web frontend**. The backend API lives in a separate
 repo: **[darsyria-api](https://github.com/HikmatGhathe/darsyria-api)**.
 
-> ⚠️ Personal/portfolio project. Screenshots and a live demo link go here.
+**New contributor? Start with [ARCHITECTURE.md](ARCHITECTURE.md).** It explains
+how the frontend, API, PostgreSQL, external providers, and deployment connect.
+
+Live platform: **[darsyria.me](https://darsyria.me)**.
 
 ---
 
@@ -30,8 +33,8 @@ repo: **[darsyria-api](https://github.com/HikmatGhathe/darsyria-api)**.
 - **Monetization** — per-listing **invoicing** with an admin "free mode" switch
   (launch free, start charging later without a redeploy), behind a
   payment-provider-agnostic seam ready for Visa/Mastercard via Stripe.
-- **Messaging** — buyer ↔ seller conversations with mutual-consent contact
-  reveal, so phone numbers stay private until both sides agree.
+- **Private enquiries** — buyers keep a web thread while sellers answer from
+  email through a private relay; neither party's email address is exposed.
 - **AI assistant** — a retrieval-augmented chatbot answering questions over a
   curated Syrian real-estate knowledge base (embeddings + pgvector).
 - **EU compliance** — Impressum, privacy/terms/cookies pages, cookie consent,
@@ -58,17 +61,19 @@ refresh-token rotation.
 
 ## Architecture
 
-```
-Browser ──HTTPS──> Caddy ──> Next.js (SSR + client islands)  ──REST──> FastAPI
-                              │                                          │
-                              └── server components fetch the API        ├── PostgreSQL + pgvector
-                                                                         ├── Cloudflare R2 (images, private docs)
-                                                                         └── Resend (email)
-```
+The short version:
 
-Listing pages render on the server for SEO and hydrate interactive "islands"
-(maps, favorites, owner controls, messaging). The API is a stateless FastAPI
-service; a single in-process scheduler sends the daily digest.
+1. The browser requests pages from Next.js and sends interactive REST calls to
+   FastAPI.
+2. Next.js Server Components also call FastAPI over the private Docker network
+   to render SEO pages.
+3. Only FastAPI connects to PostgreSQL, pgvector, R2, Resend, OAuth, and the LLM
+   provider.
+4. Caddy terminates HTTPS and routes the site host to Next.js and the `api`
+   subdomain to FastAPI.
+
+Read **[ARCHITECTURE.md](ARCHITECTURE.md)** for system diagrams, request
+sequences, the data model, code maps, deployment, and a change guide.
 
 ## Running locally
 
@@ -84,5 +89,11 @@ npm run dev                  # http://localhost:3000
 
 ## Docs
 
+- [ARCHITECTURE.md](ARCHITECTURE.md) — start here for the complete frontend,
+  backend, database, provider, and deployment architecture.
 - [docs/how-it-works.md](docs/how-it-works.md) — how the platform behaves across
   the buyer, seller, and admin roles, and where each capability lives in code.
+- [docs/architecture/buyer-seller-enquiry-email-relay.md](docs/architecture/buyer-seller-enquiry-email-relay.md)
+  — detailed enquiry relay states, privacy rules, webhooks, and analytics.
+- [darsyria-api/ARCHITECTURE.md](https://github.com/HikmatGhathe/darsyria-api/blob/main/ARCHITECTURE.md)
+  — backend and PostgreSQL implementation guide.
