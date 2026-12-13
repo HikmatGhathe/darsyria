@@ -8,7 +8,9 @@ tooling, per-listing invoicing, an AI assistant, and EU (GDPR) compliance.
 This repository is the **web frontend**. The backend API lives in a separate
 repo: **[darsyria-api](https://github.com/HikmatGhathe/darsyria-api)**.
 
-> ⚠️ Personal/portfolio project. Screenshots and a live demo link go here.
+DarSyria is owned by a company based in the United Arab Emirates.
+[@HikmatGhathe](https://github.com/HikmatGhathe) works remotely for the company
+as a cloud engineer, developing the platform and managing its infrastructure.
 
 ---
 
